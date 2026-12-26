@@ -1,0 +1,12 @@
+/* Colours */
+:root { --ink: #14231c; --bar: #14523c; }
+
+body { margin: 40px auto; max-width: 840px; font-family: sans-serif; color: var(--ink); }
+button { padding: 10px 16px; border-radius: 8px; border: 1px solid var(--ink); }
+button:hover { background: #e6f5c8; }
+
+/* Phones */
+@media (max-width: 640px) {
+  body { margin: 12px; }
+  canvas { width: 100%; height: auto; }
+}

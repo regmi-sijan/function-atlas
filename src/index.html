@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Function atlas</title>
+<meta name="claude:search" content="A code reader that breaks a project into its functions, explains each one step by step in plain English, and draws how they connect as a 3D map you can turn, zoom and walk through. Reads Python, C++ and ROOT, Java, JavaScript, HTML, CSS, shell and MATLAB. Dark top bar, white panels and bright blue controls. Also called a call graph viewer, code map or code explainer.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#26282b);--soft:light-dark(#f5f5f5,#303337);--ink:light-dark(#333333,#e0e0e0);--mute:light-dark(#666666,#a9adb1);--rule:light-dark(#dddddd,#44484c);--link:light-dark(#0070ab,#5bb8ec);--line:light-dark(#c4c4c4,#17181a);--btn-a:light-dark(#ffffff,#565b61);--btn-b:light-dark(#e6e6e6,#43474c);--on:light-dark(#dcedf8,#23465c);--blue-a:#0082c3;--blue-b:#0055b3;--ring:light-dark(#3ba3dd,#5bb8ec);--coral:light-dark(#b02a25,#f39089);--hit:light-dark(#ffffcc,#4e4b28);--sky:light-dark(#ffffff,#4b5159);--haze:light-dark(#cfdae3,#1d2023);--lift:inset 0 1px 0 light-dark(#ffffff,#ffffff1f),0 1px 2px #0000001f;--font:"Helvetica Neue",Helvetica,Arial,sans-serif;--code:Menlo,Monaco,Consolas,"Courier New",monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{height:100%}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--font);display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden}
+h1,h2,h3{font-family:var(--font);font-weight:700;line-height:1.2;margin:0;text-wrap:balance}h2{font-size:clamp(22px,2.4vw,27px);overflow-wrap:anywhere}h3{font-size:19px;margin:32px 0 10px}p{margin:0 0 10px}
+button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}code{font:0.86em/1.4 var(--code);background:light-dark(#f7f7f9,#34373b);border:1px solid light-dark(#e1e1e8,#484c51);border-radius:3px;padding:1px 5px;overflow-wrap:anywhere}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.btn{min-height:40px;padding:6px 14px;border:1px solid var(--line);background:linear-gradient(var(--btn-a),var(--btn-b));border-radius:4px;box-shadow:var(--lift);text-shadow:0 1px 1px light-dark(#ffffffbf,#0006)}.btn:hover{background:var(--btn-b)}.btn:active{background:var(--btn-b);box-shadow:inset 0 2px 4px #0003}.btn.main{background:linear-gradient(var(--blue-a),var(--blue-b));border-color:#00438f;color:#fff;text-shadow:0 -1px 0 #0004;box-shadow:inset 0 1px 0 #ffffff40,0 1px 2px #0003}.btn.main:hover{background:var(--blue-b)}.btn:disabled{opacity:.5;cursor:default}
+.fn{all:unset;cursor:pointer;font:.92em/1.4 var(--code);color:var(--link);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px;overflow-wrap:anywhere}.fn:hover{text-decoration-thickness:2px}.fn:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{position:relative;z-index:9;background:linear-gradient(#3d3d3d,#1f1f1f);border-bottom:1px solid #111;box-shadow:0 1px 5px #0005;color:#fff;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px 16px}
+header h1{font-size:19px;text-shadow:0 -1px 0 #0008}header .what{color:#bdbdbd;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:30ch}
+.tabs{display:flex}.tabs button{border:1px solid #101010;background:linear-gradient(#555,#3a3a3a);color:#e2e2e2;padding:5px 16px;min-height:40px;box-shadow:inset 0 1px 0 #ffffff22;text-shadow:0 -1px 0 #0008}.tabs button:first-child{border-radius:4px 0 0 4px}.tabs button:last-child{border-radius:0 4px 4px 0;border-left:0}.tabs button:hover{color:#fff}.tabs [aria-selected=true]{background:linear-gradient(var(--blue-b),var(--blue-a));color:#fff;box-shadow:inset 0 2px 5px #0006}
+.find{position:relative;flex:1 1 170px;max-width:340px}.find input{width:100%;min-height:42px;border-radius:21px;border:1px solid #111;background:#fff;color:#333;padding:6px 18px;box-shadow:inset 0 1px 3px #0005,0 1px 0 #ffffff1f}.find input::placeholder{color:#6b6b6b}
+.hits{position:absolute;z-index:20;top:46px;left:0;right:0;min-width:260px;background:var(--bg);color:var(--ink);border:1px solid var(--rule);border-radius:3px;box-shadow:0 5px 14px #0005;max-height:50vh;overflow:auto;padding:4px}.hits button{display:block;width:100%;text-align:left;border:0;background:none;padding:8px 10px;border-radius:3px}.hits button:hover,.hits .on{background:var(--on)}.hits small{display:block;color:var(--mute);font-size:13px}
+header .btn:not(.main){border-color:#101010;background:linear-gradient(#555,#3a3a3a);color:#fff;box-shadow:inset 0 1px 0 #ffffff22;text-shadow:0 -1px 0 #0008}header .btn:not(.main):hover{background:#4a4a4a}.end{margin-left:auto;display:flex;gap:8px}
+@media(max-width:620px){header .what{display:none}.end{margin-left:0}}
+</style>
+<header>
+  <h1>Function atlas</h1><span class="what" id="project"></span>
+  <div class="tabs" role="tablist" aria-label="View"><button role="tab" id="tab-map" aria-controls="map">3D map</button><button role="tab" id="tab-read" aria-controls="read">Explain</button></div>
+  <div class="find"><input id="search" type="search" placeholder="Find a function" autocomplete="off" aria-label="Find a function"><div class="hits" id="hits" hidden></div></div>
+  <div class="end"><claude-share style="--claude-color:#fff;--claude-background:transparent;align-self:center"></claude-share><button class="btn" id="ai-open">AI</button><button class="btn main" id="open">Open code</button></div>
+</header>
+
+<main id="stage" style="position:relative;min-height:0">
+<style>
+#map{position:absolute;inset:0;background:var(--haze);color:var(--ink);display:grid;grid-template-columns:minmax(0,1fr) 350px;grid-template-rows:minmax(0,1fr)}
+#space{position:relative;overflow:hidden;background:radial-gradient(ellipse at 50% 38%,var(--sky),var(--haze));outline-offset:-4px}.surface{position:absolute;inset:0;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}.surface.point{cursor:pointer}.surface.held{cursor:grabbing}#space .surface canvas{position:absolute;inset:0;width:100%!important;height:100%!important;display:block}
+.labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}.labels span{position:absolute;left:0;top:0;pointer-events:auto;cursor:pointer;font:12.5px/1.35 var(--font);color:light-dark(#333,#eee);background:light-dark(#fffffff2,#2e3237f2);border:1px solid light-dark(#c3ccd4,#14161a);border-radius:4px;padding:1px 7px;white-space:nowrap;box-shadow:0 1px 3px #0003}.labels span:hover{border-color:var(--ring);z-index:4}.labels .file{background:none;border-color:transparent;box-shadow:none;font-weight:700;color:var(--link)}.labels .file:hover{text-decoration:underline}.labels .entry{background:#b85c00;border-color:#964b00;color:#fff}.labels .picked{background:#ffc40d;border-color:#c79600;color:#222;font-weight:700;z-index:3}.labels .calls{background:#357f35;border-color:#286128;color:#fff}.labels .from{background:#7a43b6;border-color:#5e3190;color:#fff}.labels .away{border-radius:12px}
+.bar{position:absolute;display:flex;gap:6px;align-items:flex-start}.bar button,.bar select{min-height:42px;min-width:42px;border-radius:4px;border:1px solid var(--line);background:linear-gradient(var(--btn-a),var(--btn-b));color:var(--ink);padding:4px 12px;max-width:230px;box-shadow:var(--lift)}.bar button:hover:not(:disabled){background:var(--btn-b)}.bar button:disabled{opacity:.4;cursor:default}.bar svg{width:22px;height:22px;display:block;margin:auto;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.bar [aria-pressed=true],.bar [aria-pressed=true]:hover{background:linear-gradient(var(--blue-b),var(--blue-a))!important;color:#fff;box-shadow:inset 0 2px 4px #0005}.two{display:flex}.two button:first-child{border-radius:4px 0 0 4px}.two button:last-child{border-radius:0 4px 4px 0;border-left:0}
+#nav{left:12px;top:12px;max-width:calc(100% - 24px)}#nav button,#side button{padding:4px}#trail{display:flex;flex-wrap:wrap;gap:2px 0;align-items:center;min-height:42px;font-size:14px;color:var(--mute)}#trail button{all:unset;cursor:pointer;color:var(--link);padding:6px 7px;text-decoration:underline;text-underline-offset:3px}#trail button:focus-visible{outline:2px solid var(--ring)}#trail b{padding:6px 7px;color:var(--ink)}
+#side{right:12px;bottom:12px;flex-direction:column;gap:0}#side button{border-radius:0;border-bottom-width:0;padding:4px 8px}#side button:first-child{border-radius:4px 4px 0 0}#side button:last-child{border-radius:0 0 4px 4px;border-bottom-width:1px}
+#low{left:12px;bottom:12px;flex-wrap:wrap;max-width:calc(100% - 80px)}
+#mini{position:absolute;right:12px;top:12px;width:168px;height:112px;background:light-dark(#fffffff0,#1f2225f0);border:1px solid var(--line);border-radius:4px;box-shadow:0 1px 3px #0003;cursor:crosshair;touch-action:none}
+.how{position:absolute;left:14px;top:62px;font-size:14px;color:var(--ink);max-width:44ch;pointer-events:none;margin:0}
+#ask{position:absolute;left:50%;top:62px;transform:translateX(-50%);z-index:6;background:light-dark(#fcf8e3,#4a4527);border:1px solid light-dark(#e8d9a0,#77693a);color:light-dark(#6d5210,#f3e6b8);border-radius:4px;padding:7px 8px 7px 14px;display:flex;gap:10px;align-items:center;font-size:15px;max-width:calc(100% - 24px);box-shadow:0 2px 6px #0004}#ask button{border:1px solid var(--line);border-radius:3px;background:linear-gradient(var(--btn-a),var(--btn-b));min-height:36px;padding:4px 12px}
+#help{position:absolute;right:66px;bottom:12px;z-index:7;background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:16px 18px;width:min(350px,calc(100% - 84px));max-height:calc(100% - 24px);overflow:auto;box-shadow:0 5px 14px #0005;font-size:15px}#help h3{margin:0 0 8px;font-size:17px}#help dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 14px}#help dt{font:600 14px/1.5 var(--font)}#help dd{margin:0}
+#map.wide{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr)!important}#map.wide #card{display:none}
+#tip{position:absolute;z-index:5;pointer-events:none;background:#1b1b1bee;color:#fff;border-radius:4px;padding:7px 11px;font-size:14px;line-height:1.4;max-width:290px;box-shadow:0 5px 14px #0005}#tip b{font-family:var(--code);font-size:13px;display:block;overflow-wrap:anywhere}
+#card{background:var(--bg);border-left:1px solid var(--line);color:var(--ink);overflow:auto;padding:20px}#card h2{font-size:20px}#card h3{font-size:16px;margin:20px 0 6px}#card ul{margin:0;padding:0;list-style:none}#card li{padding:5px 0;font-size:15px}.where{color:var(--mute);font-size:14px;overflow-wrap:anywhere}
+.key{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:7px;vertical-align:-1px;border:1px solid #0004}
+.walk{background:var(--soft);border:1px solid var(--rule);border-radius:4px;box-shadow:inset 0 1px 1px #0000000d;padding:12px 14px;margin:0 0 16px}.walk .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.walk p{font-size:15px}
+@media(max-width:860px){#map{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1.25fr) minmax(0,1fr)}#card{border-top:1px solid var(--rule);padding:14px 16px}}
+@media(max-width:620px){#mini,.how{display:none}#side button{min-height:38px}#trail{display:none}}
+</style>
+<section id="map" role="tabpanel" aria-labelledby="tab-map">
+  <div id="space" tabindex="0" role="application" aria-label="3D map of functions. Left and right arrow keys follow calls, up and down move between neighbours.">
+    <div class="bar" id="nav"><button id="back" aria-label="Back to the last function" title="Back (B)" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button id="next" aria-label="Forward" title="Forward" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button><div id="trail" aria-label="Where you have been"></div></div>
+    <p class="how">Drag to turn it any way, even underneath. Click any block or name to go there.</p>
+    <canvas id="mini" aria-hidden="true" title="Overview. Click or drag to jump"></canvas>
+    <div id="ask" role="status" hidden></div>
+    <div id="tip" hidden></div>
+    <div class="bar" id="low"><span class="two" role="group" aria-label="How to arrange the map"><button id="by-flow" aria-pressed="true">Workflow</button><button id="by-tie" aria-pressed="false">Related</button></span><select id="look" aria-label="How the map looks"></select><select id="scope" aria-label="Which functions to show"></select><select id="hops" aria-label="How much to show around the chosen function" hidden><option value="0">Keep the rest in view</option><option value="1">Only what it touches</option><option value="2">Up to 2 steps away</option><option value="3">Up to 3 steps away</option></select></div>
+    <div class="bar" id="side" role="group" aria-label="Move the view"><button id="closer" aria-label="Zoom in" title="Zoom in (+)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button id="farther" aria-label="Zoom out" title="Zoom out (−)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button><button id="turn" aria-label="Drag to move instead of turn" title="Drag to move instead of turn (T)" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg></button><button id="flat" aria-label="Flat view from above" title="Flat view (V)" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg></button><button id="fit" aria-label="See the whole map" title="See everything (H)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7M6 10v10h12V10"/></svg></button><button id="big" aria-label="Bigger map" title="Bigger map (M)" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button><button id="what" aria-label="How to move around" title="Help (?)" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9a3 3 0 1 1 4.5 2.6c-1 .6-1.5 1.2-1.5 2.4M12 18v.01"/></svg></button></div>
+    <div id="help" hidden><h3>Getting around</h3><dl><dt>Drag</dt><dd>Turn it any way</dd><dt>Right-drag, or Shift and drag</dt><dd>Move it</dd><dt>Alt and drag, or twist two fingers</dt><dd>Lean it sideways</dd><dt>Scroll or pinch</dt><dd>Zoom</dd><dt>Click</dt><dd>Go to a block, a name or a file</dd><dt>Double-click</dt><dd>Open the full explanation</dd><dt>← →</dt><dd>Follow a call back or forward</dd><dt>↑ ↓</dt><dd>Move to a neighbour</dd><dt>W A S D</dt><dd>Slide the view</dd><dt>B</dt><dd>Back to where you were</dd><dt>H</dt><dd>See everything</dd><dt>L</dt><dd>Stand it upright again</dd><dt>Shift and arrows, Q, E</dt><dd>Turn and lean</dd><dt>G</dt><dd>Glass, solid or frame</dd><dt>V, T, M</dt><dd>Flat view, drag to move, bigger map</dd><dt>/</dt><dd>Find a function</dd></dl></div>
+  </div>
+  <aside id="card" aria-live="polite"></aside>
+</section>
+
+<style>
+#read{position:absolute;inset:0;display:grid;grid-template-columns:270px minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+#list{overflow:auto;border-right:1px solid var(--rule);background:var(--soft);padding:10px 8px 30px}#list details{margin-bottom:2px}#list summary{cursor:pointer;font-weight:600;font-size:14px;padding:7px 8px;overflow-wrap:anywhere}#list button{display:block;width:100%;text-align:left;border:0;background:none;border-radius:3px;padding:5px 8px 5px 20px;font:13.5px/1.4 var(--code);overflow-wrap:anywhere}#list button:hover{background:var(--on)}#list [aria-current]{background:linear-gradient(var(--blue-a),var(--blue-b))!important;color:#fff;text-shadow:0 -1px 0 #0004}#list .group{font-size:13px;color:var(--mute);padding:5px 8px 1px 14px}
+#page{overflow:auto;padding:clamp(16px,2.6vw,36px)}.cols{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:36px;max-width:1360px}
+.purpose{font-size:18px;line-height:1.45;margin:14px 0 6px;max-width:58ch}.src{font-size:14px;color:var(--mute);margin-bottom:14px}.sig{font:14px/1.5 var(--code);color:var(--mute);margin-top:8px;overflow-wrap:anywhere}
+ol.steps{list-style:none;margin:0;padding:0}ol.steps ol{list-style:none;margin:2px 0 6px 12px;padding:0 0 0 14px;border-left:2px solid var(--rule)}.steps li{padding:3px 0}.step{display:grid;grid-template-columns:52px minmax(0,1fr);gap:8px;border-radius:3px;padding:4px 6px;cursor:pointer}.step:hover,.step.on{background:var(--on)}.step>button{all:unset;cursor:pointer;font:13px/1.8 var(--code);color:var(--mute);text-align:right}.step>button:focus-visible{outline:2px solid var(--ring)}
+.said{display:block;font-size:14.5px;color:var(--mute);font-style:italic}
+.facts{margin:0;padding-left:20px}.facts li{margin:3px 0}dl{margin:0}dt{font:600 14px/1.5 var(--code);overflow-wrap:anywhere}dt span{font-weight:400;color:var(--mute)}dd{margin:0 0 8px}
+.links{list-style:none;margin:0;padding:0}.links li{padding:5px 0;border-bottom:1px solid var(--rule)}.links small{display:block;color:var(--mute);font-size:14px}
+.code{position:sticky;top:0;align-self:start;max-height:calc(100vh - 130px);overflow:auto;background:light-dark(#fcfcfd,#1e2023);border:1px solid var(--rule);color:var(--ink);border-radius:4px;box-shadow:inset 0 1px 2px #0000000d;font:13px/1.65 var(--code);padding:12px 0;tab-size:4}.code div{display:grid;grid-template-columns:64px max-content;white-space:pre;padding-right:16px;min-width:100%;width:max-content}.code div::before{content:attr(data-n);color:var(--mute);text-align:right;padding-right:10px;margin-right:12px;border-right:1px solid var(--rule);user-select:none}.code .hit{background:var(--hit)}
+.ai{border:1px solid var(--rule);background:var(--soft);border-radius:4px;padding:16px 18px;margin-top:26px}.ai h3{margin:0 0 6px}.ai .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.answer{margin-top:12px;overflow-wrap:anywhere}.answer pre{background:var(--soft);padding:10px 12px;border-radius:3px;overflow-x:auto}.answer pre code{background:none;padding:0}.answer h4{margin:16px 0 4px;font-size:16px}.answer ul,.answer ol{margin:6px 0;padding-left:22px}.bad{color:var(--coral)}
+.nums{display:flex;flex-wrap:wrap;gap:8px 34px;margin:18px 0}.nums b{display:block;font:700 32px/1.1 var(--font);color:var(--link)}
+#menu{display:none}
+@media(max-width:1080px){.cols{grid-template-columns:minmax(0,1fr)}.code{position:static;max-height:460px}}
+@media(max-width:860px){#read{grid-template-columns:minmax(0,1fr)}#list{position:absolute;inset:0 auto 0 0;width:min(320px,86vw);z-index:8;box-shadow:0 0 40px #0006}#list:not(.show){display:none}#menu{display:inline-block;margin-bottom:14px}}
+</style>
+<section id="read" role="tabpanel" aria-labelledby="tab-read" hidden>
+  <nav id="list" aria-label="Functions by file"></nav>
+  <div id="page"></div>
+</section>
+</main>
+
+<style>
+dialog{border:1px solid #0000004d;border-radius:6px;padding:0;width:min(620px,94vw);max-height:90vh;background:var(--bg);color:var(--ink);box-shadow:0 5px 14px #0005}dialog::backdrop{background:#000a}dialog>div{padding:24px 26px}dialog h2{font-size:22px;margin-bottom:6px}dialog h3{margin:22px 0 8px;font-size:17px}dialog .row{display:flex;flex-wrap:wrap;gap:8px}dialog input,dialog select,dialog textarea{width:100%;min-height:44px;border:1px solid var(--rule);border-radius:3px;padding:8px 12px;background:var(--bg);font-size:16px}dialog textarea{min-height:120px;font:14px/1.5 var(--code)}dialog .row input{flex:1 1 220px;width:auto}.quiet{color:var(--mute);font-size:15px}
+.drop{border:1px dashed var(--line);background:var(--soft);border-radius:3px;padding:20px;text-align:center}.drop .row{justify-content:center;margin-top:10px}body.over::after{content:"Drop your code here";position:fixed;inset:12px;z-index:60;display:grid;place-items:center;border-radius:3px;background:light-dark(#eaf2fbee,#26394dee);color:var(--ink);font:400 28px var(--font);border:2px dashed var(--ring)}
+#busy{position:fixed;inset:auto 16px 16px auto;z-index:70;background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:3px;padding:12px 18px;box-shadow:0 5px 14px #0005;font-weight:600;max-width:min(440px,92vw)}
+</style>
+<dialog id="load" aria-labelledby="load-t"><div>
+  <h2 id="load-t">Open code</h2><p class="quiet">Python, notebooks, C and C++ (with ROOT macros), Java, JavaScript, TypeScript, HTML, CSS, shell and MATLAB. Your code is read here in the browser. It is not uploaded, and it is never run.</p>
+  <div class="drop">Drop a folder or files anywhere on this page<div class="row"><button class="btn main" id="pick-dir">Choose a folder</button><button class="btn" id="pick-files">Choose files</button></div></div>
+  <input type="file" id="dir" webkitdirectory multiple hidden><input type="file" id="files" multiple hidden>
+  <div id="gh"><h3>From a public GitHub repository</h3><form class="row" id="gh-form"><input id="gh-name" placeholder="owner/name" aria-label="GitHub repository, as owner/name" autocomplete="off"><button class="btn">Get it</button></form></div>
+  <h3>Paste code</h3><textarea id="paste" aria-label="Code to explain" spellcheck="false"></textarea>
+  <div class="row" style="margin-top:8px"><select id="paste-lang" aria-label="Language" style="flex:1 1 160px;width:auto"></select><button class="btn" id="paste-go">Explain this</button></div>
+  <h3>Try an example</h3><div class="row" id="examples"></div>
+  <p id="load-msg" class="bad" role="alert"></p><div class="row"><button class="btn" data-close>Close</button></div>
+</div></dialog>
+<dialog id="ai" aria-labelledby="ai-t"><div>
+  <h2 id="ai-t">AI explanations</h2><p class="quiet">Optional. Everything else works without this. Code is sent only when you press an AI button, and only the function you are looking at. To explain a whole project, only function names, short descriptions and connections are sent.</p>
+  <div id="ai-in"></div>
+  <div class="row" style="margin-top:18px"><button class="btn" data-close>Close</button></div>
+</div></dialog>
+<div id="busy" role="status" hidden></div>
+<script id="examples-data" type="application/json">/*EXAMPLES*/</script>
+<script>/*APP*/</script>
+</body>
+</html>
