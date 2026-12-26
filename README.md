@@ -1,5 +1,7 @@
 # Function atlas
 
+[![CI status on main](https://github.com/regmi-sijan/function-atlas/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/regmi-sijan/function-atlas/actions/workflows/ci.yml?query=branch%3Amain)
+
 Opens a folder of code, explains every function in plain English, and shows how the functions connect as a 3D map you can move through.
 
 Open `dist/function-atlas.html` in your browser (tested in Chrome's engine). There is nothing to install. Your code is read inside the browser. It is not uploaded, and it is never run.
