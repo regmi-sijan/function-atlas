@@ -4,6 +4,13 @@ Opens a folder of code, explains every function in plain English, and shows how 
 
 Open `dist/function-atlas.html` in your browser (tested in Chrome's engine). There is nothing to install. Your code is read inside the browser. It is not uploaded, and it is never run.
 
+## Download the latest build
+
+1. Sign in to GitHub with an account that has access to this repository.
+2. Open the [successful CI runs on main](https://github.com/regmi-sijan/function-atlas/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess) and select the newest run.
+3. Under **Artifacts** on the run summary, select **function-atlas.html** to download it.
+4. Open the downloaded HTML file in Chrome or another Chromium-based browser.
+
 ## What it reads
 
 | Language | What you see |
