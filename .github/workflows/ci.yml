@@ -23,3 +23,9 @@ jobs:
         run: npm test
       - name: Build the standalone viewer
         run: npm run build
+      - name: Upload the standalone viewer
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/function-atlas.html
+          archive: false
+          if-no-files-found: error
