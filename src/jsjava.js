@@ -256,17 +256,21 @@ export function javaResolver(P) {
 /* ---------- calls, both languages ---------- */
 export function linkBraces(P, R, fn, add) {
   const js = fn.lang === 'js', T = n => fn.file.src.slice(n.from, n.to), own = fn.file.bodies ||= new Set((P.byFile ||= Map.groupBy(P.fns, x => x.file)).get(fn.file).map(x => x.body && x.body.from + ':' + x.body.to));
+  const waits = n => { // a small function written in place only runs when something calls it, unless it is called on the spot
+    if (n.from === fn.body.from && n.to === fn.body.to) return false; if (!js) return n.name === 'LambdaExpression'; if (!FN.test(n.name) || own.has(n.lastChild.from + ':' + n.lastChild.to)) return false;
+    let p = n.parent; while (p?.name === 'ParenthesizedExpression') p = p.parent; return !(p?.name === 'CallExpression' && p.firstChild.to >= n.to) && !(p?.parent?.name === 'NewExpression' && /^new\s+Promise\b/.test(T(p.parent).slice(0, 20)));
+  };
   const visit = (n, st) => {
     if (!(n.from === fn.body.from && n.to === fn.body.to) && own.has(n.from + ':' + n.to)) return; // the body of another function
     if (/^(ClassDeclaration|ImportDeclaration|TypeAnnotation|Modifiers|ParamList|FormalParameters)$/.test(n.name)) return;
     const branch = /^(If|Switch|Try|TryWithResources)Statement$|^(ConditionalExpression|TernaryExpression)$/.test(n.name), loop = /^(For|While|Do|EnhancedFor)Statement$/.test(n.name);
     const isCall = js ? n.name === 'CallExpression' : n.name === 'MethodInvocation', isNew = js ? n.name === 'NewExpression' : n.name === 'ObjectCreationExpression';
     const each = isCall && /\.(forEach|map|filter|reduce|some|every|flatMap)$/.test(T(n.firstChild).slice(-12)) || (!js && isCall && /^(forEach|map|filter)$/.test(T(kid(n, 'MethodName') || n.firstChild)));
-    let i = 0;
+    const held = st.held || waits(n); let i = 0;
     for (let c = n.firstChild; c; c = c.nextSibling, i++) {
       const isBody = /^(Block|SwitchBody|SwitchBlock)$|Statement$|^CatchClause$/.test(c.name);
       const cond = branch && (/Expression$/.test(n.name) ? i > 1 : /^Try/.test(n.name) ? c.name === 'CatchClause' : isBody);
-      visit(c, { loop: st.loop || (loop && isBody) || (each && /^Arg/.test(c.name)), cond: st.cond || cond });
+      visit(c, { loop: st.loop || (loop && isBody) || (each && /^Arg/.test(c.name)), cond: st.cond || cond, held });
     }
     if (isCall) add(n, R.target(js ? n.firstChild : n, fn), 'call', st);
     else if (isNew) add(n, js ? R.target(kids(n)[1], fn) || { ext: 'new' } : R.target(n, fn), 'call', st, true);

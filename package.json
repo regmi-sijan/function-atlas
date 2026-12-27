@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "Explains every function in a codebase and maps how they connect in 3D",
   "scripts": {
+    "start": "node helper.mjs",
     "build": "node build.mjs",
     "test": "node --test"
   },

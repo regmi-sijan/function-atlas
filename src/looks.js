@@ -6,7 +6,7 @@ import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeome
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 
 export const LOOKS = { glass: { name: 'Glass', floor: 0.26, rim: 0.85, line: 1.3 }, solid: { name: 'Solid', floor: 0.8, rim: 0.45, line: 0 }, frame: { name: 'Frame', floor: 0.05, rim: 0.95, line: 2 } };
-let room = null; const reflections = r => room ||= (() => { const g = new THREE.PMREMGenerator(r), t = g.fromScene(new RoomEnvironment(), 0.03).texture; g.dispose(); return t; })();
+const rooms = new WeakMap(), reflections = r => { if (!rooms.has(r)) { const g = new THREE.PMREMGenerator(r); rooms.set(r, g.fromScene(new RoomEnvironment(), 0.03).texture); g.dispose(); } return rooms.get(r); }; // one per view: saving a video draws in a second one
 
 export function skin(look, renderer, c) { // what blocks and balls are made of
   if (look === 'solid') return new THREE.MeshStandardMaterial({ roughness: 0.55 });

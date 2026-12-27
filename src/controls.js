@@ -13,13 +13,13 @@ export class FreeControls {
   axis(x, y, z) { return new THREE.Vector3(x, y, z).applyQuaternion(this.q); }
   get up() { return this.axis(0, 1, 0); }
   turn(dx, dy, roll = 0) { // sideways spins the map on its post, up and down tips it over, roll leans it
-    const k = q => new THREE.Quaternion().setFromAxisAngle(...q); this.q.premultiply(k([new THREE.Vector3(0, 1, 0), this.up.y < -0.02 ? dx : -dx])).multiply(k([new THREE.Vector3(1, 0, 0), -dy])).multiply(k([new THREE.Vector3(0, 0, 1), roll])).normalize();
+    const k = q => new THREE.Quaternion().setFromAxisAngle(...q); this.q.premultiply(k([new THREE.Vector3(0, 1, 0), this.up.y < -0.02 ? dx : -dx])).multiply(k([new THREE.Vector3(1, 0, 0), -dy])).multiply(k([new THREE.Vector3(0, 0, 1), roll])).normalize(); this.turned?.();
   }
   slide(dx, dy) { // pixels
-    const k = 2 * this.dist * Math.tan(this.camera.fov * Math.PI / 360) / this.el.clientHeight, side = this.axis(1, 0, 0), up = this.up, tip = Math.abs(this.axis(0, 0, 1).y); if (this.ground && tip > 0.3) { up.y = 0; up.normalize().divideScalar(tip); side.y = 0; side.normalize(); } this.target.addScaledVector(side, -dx * k).addScaledVector(up, dy * k);
+    this.took?.(); const k = 2 * this.dist * Math.tan(this.camera.fov * Math.PI / 360) / this.el.clientHeight, side = this.axis(1, 0, 0), up = this.up, tip = Math.abs(this.axis(0, 0, 1).y); if (this.ground && tip > 0.3) { up.y = 0; up.normalize().divideScalar(tip); side.y = 0; side.normalize(); } this.target.addScaledVector(side, -dx * k).addScaledVector(up, dy * k);
   }
   zoom(f, x, y) {
-    const d = Math.min(this.maxDistance, Math.max(this.minDistance, this.dist * f)), r = this.el.getBoundingClientRect(); f = d / this.dist;
+    this.took?.(); const d = Math.min(this.maxDistance, Math.max(this.minDistance, this.dist * f)), r = this.el.getBoundingClientRect(); f = d / this.dist;
     if (x !== undefined) { const k = 2 * this.dist * Math.tan(this.camera.fov * Math.PI / 360) / r.height * (1 - f); this.target.addScaledVector(this.axis(1, 0, 0), (x - r.left - r.width / 2) * k).addScaledVector(this.up, -(y - r.top - r.height / 2) * k); }
     this.dist = d; this.changed();
   }

@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 import { parseProject } from '../src/parse.js';
 import { explain, plain } from '../src/explain.js';
 import { related } from '../src/related.js';
+import { trace, endsOf, chainEnds } from '../src/order.js';
+import { packMp4 } from '../src/mp4.js';
+import { makeFilm, SPEEDS } from '../src/film.js';
+import { CHATS, chatLink, functionPrompt, projectPrompt, thread } from '../src/ai.js';
+import { LIMITS } from '../src/limits.js';
 
 const run = files => parseProject(Object.entries(files).map(([path, text]) => ({ path, text })));
 const fn = (P, name) => P.fns.find(f => f.name === name || f.qual === name);
@@ -47,5 +52,61 @@ test('conditions read correctly', () => {
 test('related: functions used together are close without calling each other', () => {
   const P = run({ 'a.py': 'def a(): pass\ndef b(): pass\ndef both():\n  a()\n  b()\ndef lone(): pass\n' }), r = related(fn(P, 'a'));
   assert.ok(r.score.get(fn(P, 'b')) > 0.3); assert.ok(!r.score.has(fn(P, 'lone')));
+});
+const say = m => (m.kind === 'call' ? '' : m.kind + ' ') + m.f.name, steps = (P, ...names) => trace(names.map(n => fn(P, n))).beats.map(b => b.map(say).join(' + ')), ends = (P, name) => endsOf(fn(P, name)).map(f => f.name).join(' + ');
+test('order: calls run in the order they are written, going into each one before the next', () => {
+  const P = run({ 'a.py': 'def main():\n  load(find())\n  save()\ndef load(x): parse()\ndef parse(): pass\ndef find(): pass\ndef save(): pass\nmain()\n' });
+  assert.deepEqual(steps(P, 'a.py'), ['start a.py', 'main', 'find', 'load', 'parse', 'save']); assert.equal(ends(P, 'a.py'), 'save'); assert.deepEqual(chainEnds(P.fns).map(f => f.name).sort(), ['find', 'parse', 'save']);
+});
+test('order: buttons, timers and lambdas run later, but a function given to map or sorted runs at once', () => {
+  const P = run({ 'a.py': 'def main():\n  Button(command=click)\n  root.after(5, lambda: tick())\n  sorted([1], key=rank)\n  root.mainloop()\ndef click(): pass\ndef tick(): pass\ndef rank(x): return x\n' });
+  assert.deepEqual(steps(P, 'main'), ['start main', 'rank', 'end main', 'later click', 'later tick']);
+  const J = run({ 'a.js': 'function go() { [1].map(x => one(x)); el.onclick = () => two(); (() => three())(); }\nfunction one() {}\nfunction two() {}\nfunction three() {}\n' }); assert.deepEqual(steps(J, 'go'), ['start go', 'one', 'three', 'later two']);
+});
+test('order: several starting points begin together, share a number, and all their ends count', () => {
+  const P = run({ 'a.py': 'def a(): x()\ndef x(): y()\ndef y(): pass\ndef b(): z()\ndef z(): pass\n' }), t = trace([fn(P, 'a'), fn(P, 'b')]);
+  assert.deepEqual(steps(P, 'a', 'b'), ['start a + start b', 'x + z', 'y']); assert.deepEqual(t.ends.map(f => f.name), ['y', 'z']); assert.equal(t.number.get(fn(P, 'a')), 1); assert.equal(t.number.get(fn(P, 'b')), 1); assert.equal(t.number.get(fn(P, 'y')), 3);
+});
+test('order: work the code itself runs side by side is one beat, and can end together', () => {
+  const S = run({ 'run.sh': 'python3 one.py &\npython3 two.py &\nwait\n', 'one.py': 'print(1)\n', 'two.py': 'print(2)\n' }); assert.deepEqual(steps(S, 'run.sh'), ['start run.sh', 'one.py + two.py']); assert.equal(ends(S, 'run.sh'), 'one.py + two.py');
+  const J = run({ 'a.js': 'async function go() { first(); await Promise.all([one(), two()]); }\nfunction first() {}\nfunction one() { deep(); }\nfunction two() {}\nfunction deep() {}\n' }); assert.deepEqual(steps(J, 'go'), ['start go', 'first', 'one + two', 'deep']); assert.equal(ends(J, 'go'), 'deep + two');
+});
+test('order: every connection comes up exactly once, whatever kind it is', () => {
+  const P = run({ 'a.py': 'def main():\n  a()\n  Button(command=a)\n  Button(command=b)\n  a()\ndef a(): c()\ndef b():\n  c()\n  Button(command=a)\ndef c(): pass\ndef x(): y()\ndef y(): x()\nmain()\n', 'i.html': '<a href="j.html">j</a><script src="s.js"></script><button onclick="go()">x</button>', 'j.html': '<a href="i.html">i</a>', 's.js': 'function go() { go2(); }\nfunction go2() {}\n' });
+  const starts = P.fns.filter(f => f.entry && f.out.length), t = trace(starts, { also: P.fns.filter(f => f.out.length) }), drawn = t.beats.flat().filter(m => m.from).map(m => m.from.id + '>' + m.f.id);
+  assert.deepEqual([...drawn].sort(), P.edges.map(e => e.from.id + '>' + e.to.id).sort()); assert.equal(t.arrows, P.edges.length);
+});
+test('order: many starts all begin together, and a limit leaves nothing half said', () => {
+  const src = Array.from({ length: 60 }, (_, i) => `def s${i}():\n  a${i}()\n  b${i}()\ndef a${i}(): pass\ndef b${i}(): pass\n`).join(''), P = run({ 'a.py': src }), starts = P.fns.filter(f => f.entry), all = trace(starts); assert.equal(starts.length, 60); assert.equal(all.beats[0].length, 60); assert.equal(all.arrows, 120); assert.ok(!all.cut);
+  const some = trace(starts, { max: 60, also: P.fns }); assert.ok(some.cut); assert.equal(some.arrows, 60); assert.equal(new Set(some.beats.flat().filter(m => m.from).map(m => m.from)).size, 60); assert.ok(!some.beats.flat().some(m => m.kind === 'outside'));
+});
+test('reading: a module is found by the end of its name only when that is certain', () => {
+  const files = { 'x/one/util.py': 'def f(): pass\n', 'y/main.py': 'from one.util import f\nf()\n' }; assert.deepEqual(links(run(files)), ['main.py>f:call']); assert.deepEqual(links(run({ ...files, 'z/one/util.py': 'def f(): pass\n' })), []);
+});
+test('order: the end is the function that finishes, not one that only runs in some cases', () => {
+  const P = run({ 'a.py': 'def main():\n  work()\n  if bad: fail()\ndef work(): pass\ndef fail(): pass\ndef other():\n  work()\n  print("done")\n' }); assert.equal(ends(P, 'main'), 'main'); assert.equal(ends(P, 'other'), 'work');
+});
+test('order: functions that call each other do not loop for ever, and long programs are cut', () => {
+  const P = run({ 'a.py': 'def a(): b()\ndef b(): a()\n' }); assert.ok(steps(P, 'a').length < 5); const t = trace(fn(P, 'a'), { max: 1 }); assert.equal(t.arrows, 1); assert.ok(t.cut);
+  const deep = Array.from({ length: 1100 }, (_, i) => `def f${i}(): f${i + 1}()\n`).join('') + 'def f1100(): pass\n'; assert.equal(trace(fn(run({ 'a.py': deep }), 'f0')).arrows, 1100);
+});
+test('video: slow gives every arrow time to be studied, fast is quicker, and changing the speed keeps the place', () => {
+  const P = run({ 'a.py': 'def main():\n  one()\n  two()\n  three()\ndef one(): pass\ndef two(): pass\ndef three(): pass\n' }), film = makeFilm(fn(P, 'main'), { name: 'x', label: f => f.name, purpose: () => '' }); assert.equal(film.speed, 'normal');
+  const t = film.when(2) + 0.3, before = film.at(t), slow = film.setSpeed('slow', t), after = film.at(slow); assert.equal(after.i, before.i); assert.ok(Math.abs(after.k - before.k) < 1e-9); assert.ok(film.beats.filter(b => b.moves[0].from).every(b => b.d >= 4.5)); assert.equal(film.words(2).src, 'two()');
+  assert.ok(film.lasts('slow') > film.lasts('normal') && film.lasts('normal') > film.lasts('fast')); film.setSpeed('fast', slow); assert.equal(film.total, film.lasts('fast')); assert.ok(SPEEDS.fast.secs(1200) >= 0.4 && SPEEDS.slow.secs(1200) === 6);
+});
+test('ai: a short question travels in the link, a long one does not, and Gemini gets a plain link', () => {
+  const link = new URL(chatLink('claude', 'What does a & b do?\n# x')); assert.equal(link.origin + link.pathname, 'https://claude.ai/new'); assert.equal(link.searchParams.get('q'), 'What does a & b do?\n# x'); assert.equal(chatLink('chatgpt', 'x'.repeat(LIMITS.link + 1)), CHATS.chatgpt.chat); assert.equal(chatLink('gemini', 'hi'), CHATS.gemini.chat); for (const c of Object.values(CHATS)) for (const u of [c.login, c.chat, c.logout]) assert.match(u, /^https:\/\/(claude\.ai|chatgpt\.com|gemini\.google\.com)\//);
+});
+test('ai: the question and the place in the program go into what is asked', () => {
+  const P = run({ 'a.py': 'def f():\n  g()\ndef g(): return 1\n' }), t = f => explain(P, f), q = functionPrompt(P, fn(P, 'g'), t, 'Why return 1?', 'At this point f calls it'); assert.match(q, /Why return 1\?/); assert.match(q, /At this point f calls it/); assert.match(q, /def g\(\): return 1/); assert.doesNotMatch(q, /step by step/); assert.match(functionPrompt(P, fn(P, 'g'), t), /step by step/); assert.match(projectPrompt(P, 'x', t, 'Is it safe?'), /Is it safe\?/);
+});
+test('ai: a chat sends the code when the subject changes, leaves failed questions out, and drops its oldest part when it is long', () => {
+  const p = (q, about, a, more) => ({ q, about, a, full: `code of ${about}: ${q}`, ...more }), says = r => r.messages.map(m => m.content); const l = [p('q1', 'f', 'a1'), p('q2', 'f', 'a2'), p('lost', 'f', ''), p('q3', 'g', 'a3'), p('q4', 'g', '')]; const r = thread(l); assert.deepEqual(says(r), ['code of f: q1', 'a1', 'q2', 'a2', 'code of g: q3', 'a3', 'q4']); assert.deepEqual(r.messages.map(m => m.role).join(' '), 'user assistant user assistant user assistant user'); assert.equal(r.left, 0);
+  const cut = thread(l, 30); assert.ok(cut.left > 0); assert.match(says(cut)[0], /^code of/); assert.deepEqual(says(thread(l, 1)), ['code of g: q4']); assert.equal(thread([p('', 'f', 'a'), p('', 'f', '')]).messages.at(-1).content, 'code of f: '); assert.match(says(thread([p('a', 'f', 'x'), p('b', 'f', '', { place: 'step 2' })]))[2], /^code of/);
+});
+test('video file: every part has the size it says it has, and the picture data is where the index points', async () => {
+  const shots = [{ data: new Uint8Array([9, 8, 7]), key: true }, { data: new Uint8Array([6, 5]), key: false }], b = Buffer.from(await packMp4(shots, { width: 64, height: 36, fps: 30, h264: true, setup: new Uint8Array([1, 2, 3]) }).arrayBuffer()), names = [];
+  for (let i = 0; i < b.length; i += b.readUInt32BE(i)) names.push(b.toString('latin1', i + 4, i + 8)); assert.deepEqual(names, ['ftyp', 'moov', 'mdat']); const at = b.readUInt32BE(b.indexOf('stco') + 12); assert.deepEqual([...b.subarray(at)], [9, 8, 7, 6, 5]);
 });
 test('broken code does not stop the rest from being read', () => { const P = run({ 'bad.py': 'def (:\n  x = = 3\nclass', 'bad.C': 'void f( { ) } } }', 'bad.js': 'function { ( =>', 'bad.java': 'class { void (', 'bad.sh': 'if then ( {', 'bad.m': 'if ( [ function', 'bad.html': '<div <script>x(', 'bad.css': '} .a { b:', 'bad.ipynb': '{', 'ok.py': 'def fine(): return 1\n' }); P.fns.forEach(f => explain(P, f)); assert.ok(fn(P, 'fine')); });
