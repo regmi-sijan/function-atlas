@@ -46,6 +46,7 @@ function lexShell(s) {
 }
 
 export function extractShell(P, f) {
+  const before = P.fns.length;
   const { toks, notes } = lexShell(f.src); let p = 0;
   f.notes = notes;
   const peek = () => toks[p], isW = v => peek()?.t === 'word' && peek().v === v, isOp = v => peek()?.t === 'op' && peek().v === v;
@@ -156,11 +157,11 @@ export function extractShell(P, f) {
     fn.qual = fn.name; f.script = fn;
   }
   // which commands are run, in order
-  for (const fn of P.fns) if (fn.file === f) {
+  for (const fn of P.fns.slice(before)) {
     fn.pending = []; fn.words = [];
     const cmd = (c, st) => { if (!c) return; if (c.k === 'logic') { cmd(c.a, st); cmd(c.b, st); return; } if (c.k === 'not') return cmd(c.a, st); if (c.k === 'pipe') return c.parts.forEach(q => cmd(q, st)); if (c.k === 'sub') return c.inner.forEach(ws => { fn.pending.push({ name: ws[0].v, from: ws[0].from, to: c.to, key: c, ...st }); ws.forEach(w => fn.words.push({ v: w.v, from: w.from, ...st })); }); if (c.k !== 'cmd' || !c.words.length) return; fn.pending.push({ name: c.words[0], from: c.from, to: c.to, ...st }); c.words.forEach((w, i) => fn.words.push({ v: w, prev: c.words[i - 1], first: c.words[0], from: c.wordAt[i], ...st })); };
     const go = (ss, st) => ss?.forEach(s => {
-      cmd(s.value, st); s.piped?.forEach(c => cmd(c, st));
+      const own = s.background ? { ...st, bg: true } : st; cmd(s.value, own); s.piped?.forEach(c => cmd(c, own)); // bg: started with &, so what follows does not wait for it
       if (s.cond) { cmd(s.cond, st); if (s.cond.first) go(s.cond.first.slice(0, -1), st); }
       go(s.then, { ...st, cond: true }); go(s.else, { ...st, cond: true }); s.cases?.forEach(c => go(c.body, { ...st, cond: true }));
       go(s.body, { ...st, loop: st.loop || /^(each|count|while)$/.test(s.k) });
@@ -215,6 +216,7 @@ export function mlExpr(t, from) {
 }
 
 export function extractMatlab(P, f) {
+  const before = P.fns.length;
   const { st, notes } = lexMatlab(f.src); let p = 0; f.notes = notes;
   const opens = st.filter(s => OPEN.test(s.text) && !/^(properties|methods|events|arguments|enumeration)\s*[=(.]?\s*[=.]/.test(s.text)).length, ends = st.filter(s => /^end\b/.test(s.text)).length, fnEnds = opens <= ends;
   const cut = (s, a) => { const t = s.text.slice(a), l = t.length - t.trimStart().length; return mlExpr(t, s.at[a + l] ?? s.from); };
@@ -269,7 +271,7 @@ export function extractMatlab(P, f) {
     d.params.forEach(q => fn.locals.add(q.name)); d.ret.split(/[\s,]+/).filter(Boolean).forEach(v => fn.locals.add(v));
   }
   if (top.length) { const lead = /^\s*((?:%.*\n)+)/.exec(f.src); const fn = addFn(P, f, { name: f.path.split('/').pop(), kind: 'script', from: 0, to: f.src.length, head: 0, ir: top, doc: lead ? parseDoc(lead[1].replace(/^%+\s?/gm, '')) : null, docFrom: 'comment', docNode: -1 }); fn.qual = fn.name; f.script = fn; }
-  for (const fn of P.fns) if (fn.file === f) {
+  for (const fn of P.fns.slice(before)) {
     fn.pending = [];
     const go = (ss, st0) => ss?.forEach(s => {
       if (s.k === 'set') s.targets.forEach(t => fn.locals.add(t.replace(/[.({].*/s, ''))); if (s.k === 'each') fn.locals.add(s.vars);
@@ -285,7 +287,8 @@ export function extractMatlab(P, f) {
 export function linkPending(P, fn, add) {
   if (fn.lang === 'sh') {
     const sourced = new Set();
-    for (const c of fn.pending) { const t = fn.file.top[c.name] || P.fns.find(x => x.lang === 'sh' && x.kind === 'function' && x.name === c.name); add(c, t ? { fn: t, guess: t.file !== fn.file && !sourced.has(t.file) && false } : { ext: c.name }, 'call', c); }
+    const names = P.shNames ||= new Map(P.fns.filter(x => x.lang === 'sh' && x.kind === 'function').reverse().map(x => [x.name, x])); // the first of each name
+    for (const c of fn.pending) { const t = fn.file.top[c.name] || names.get(c.name); add(c, t ? { fn: t, guess: t.file !== fn.file && !sourced.has(t.file) && false } : { ext: c.name }, 'call', c); }
     return;
   }
   P.mlFiles ||= Object.fromEntries(P.files.filter(f => f.lang === 'm').map(f => [f.path.split('/').pop().replace(/\.m$/i, ''), f]));
@@ -301,7 +304,7 @@ export function linkPending(P, fn, add) {
       else if (fn.cls?.methods[c.name]) r = { fn: fn.cls.methods[c.name][0] };
       else r = { ext: c.name };
     } else {
-      const me = fn.cls?.methods[last], k = P.classes.filter(k => k.file.lang === 'm' && k.methods[last]);
+      const me = fn.cls?.methods[last], k = (P.mlClasses ||= P.classes.filter(k => k.file.lang === 'm')).filter(k => k.methods[last]);
       r = me && fn.params[0]?.name === parts[0] ? { fn: me[0] } : k.length === 1 ? { fn: k[0].methods[last][0], guess: true } : { ext: '.' + last };
     }
     if (r.fn === null) r = { ext: c.name };

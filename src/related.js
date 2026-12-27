@@ -32,7 +32,7 @@ export function related(origin) {
   const path = f => { const o = [f]; while (done.get(o[o.length - 1])?.via) o.push(done.get(o[o.length - 1]).via); return o; };
   const count = (pick, list) => list.map(f => [f, [...pick(f)].filter(x => set.has(x)).length]).filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1]).slice(0, 6);
   const above = new Set(fns.flatMap(f => [...users(f)])), below = new Set(fns.flatMap(f => [...uses(f)]));
-  return { origin, fns, score, pairs: [...pairs.values()], path, base: count(users, [...below]), built: count(uses, [...above]), pos: settle(origin, fns, [...pairs.values()]) };
+  return { origin, fns, full: open.some(f => !done.has(f)), score, pairs: [...pairs.values()], path, base: count(users, [...below]), built: count(uses, [...above]), pos: settle(origin, fns, [...pairs.values()]) };
 }
 
 // A small force layout: ties pull, everything else pushes apart. Same input, same picture.

@@ -39,21 +39,21 @@ export function parseProject(input) {
   finishCppClasses(P);
   P.pathMap = new Map(P.files.map(f => [f.path, f]));
   const R = { py: resolver(P), js: jsResolver(P), java: javaResolver(P) }; R.cpp = R.py;
-  const ensure = f => { const s = f.script || f.primary || P.fns.find(x => x.file === f && x.name === 'main') || P.fns.find(x => x.file === f && x.name === f.path.split('/').pop().replace(/\.\w+$/, '')); if (s || f.lang !== 'js') return s || null; const j = jsScript(P, f); j.callAt = new Map(); return j; };
+  const byFile = Map.groupBy(P.fns, x => x.file), ensure = f => { const own = byFile.get(f) || [], s = f.script || f.primary || own.find(x => x.name === 'main') || own.find(x => x.name === f.path.split('/').pop().replace(/\.\w+$/, '')); if (s || f.lang !== 'js') return s || null; const j = jsScript(P, f); j.callAt = new Map(); return j; };
   for (const fn of [...P.fns]) try { linkFn(P, R, fn, ensure); } catch (e) { P.skipped.push({ path: fn.file.path, why: `the calls made by ${fn.name} could not be followed` }); }
-  linkRuns(P, ensure);
+  linkRuns(P, ensure, byFile);
   finish(P);
   return P;
 }
 
 // Programs started from other code: a shell script running a Python file or a ROOT macro, subprocess calls and so on.
 const STARTS = /subprocess|^os\.(system|popen|exec|spawn)|Popen|runpy|child_process|^(exec|execSync|spawn|spawnSync|execFile|fork|system|run|source|Worker|importScripts)$|ProcessBuilder|\.exec$|gSystem|\.(Exec|LoadMacro|Macro|ProcessLine|ProcessLineSync|ProcessFile)$/;
-function linkRuns(P, ensure) {
+function linkRuns(P, ensure, byFile) {
   const byBase = new Map(); for (const f of P.files) { const b = f.path.split('/').pop(); byBase.set(b, byBase.has(b) ? null : f); }
   const find = (w, fn) => {
     const m = /([\w./${}()"'-]*?)([\w.+-]+\.(?:py|ipynb|sh|bash|zsh|C|cc|cpp|cxx|js|mjs|ts|m|java))\b/i.exec(w); if (!m) return null;
     const rel = [...fn.file.path.split('/').slice(0, -1), ...(m[1].replace(/["'${}()]/g, '') + m[2]).split('/')].reduce((a, s) => (s === '..' ? a.pop() : s && s !== '.' && a.push(s), a), []).join('/');
-    return P.pathMap.get(rel) || byBase.get(m[2]) || [...P.files].find(f => /\//.test(m[1]) && f.path.endsWith('/' + (m[1].replace(/^.*[}"')]\/?/, '') + m[2]).replace(/^[./]+/, ''))) || null;
+    const tail = /\//.test(m[1]) && '/' + (m[1].replace(/^.*[}"')]\/?/, '') + m[2]).replace(/^[./]+/, ''); return P.pathMap.get(rel) || byBase.get(m[2]) || (tail && P.files.find(f => f.path.endsWith(tail))) || null;
   };
   for (const fn of [...P.fns]) {
     const hits = [];
@@ -62,14 +62,14 @@ function linkRuns(P, ensure) {
       let t = find(w.v, fn), to = null;
       if (!t && w.first === 'java' && w.prev !== undefined && P.javaClass?.[w.v.split('.').pop()]) to = P.javaClass[w.v.split('.').pop()].methods.main?.[0];
       if (!t && w.prev === '-m' && /^python/.test(w.first)) t = P.files.find(f => f.lang === 'py' && ('/' + f.path).endsWith('/' + w.v.replace(/\./g, '/') + '.py'));
-      if (t && t !== fn.file) to = ensure(t); if (to) hits.push({ to, at: w.from, loop: w.loop, cond: w.cond });
+      if (t && t !== fn.file) to = ensure(t); if (to) hits.push({ to, at: w.from, loop: w.loop, cond: w.cond, bg: w.bg });
     }
     else if (/^(py|js|java|cpp|m)$/.test(fn.lang)) {
       const starters = fn.calls.filter(c => c.ext && STARTS.test(c.ext)); if (!starters.length) continue;
       const own = fn.file.src.slice(fn.from, fn.to);
-      for (const m of own.matchAll(/(["'`])((?:(?!\1)[^\\\n]|\\.)*)\1/g)) { const t = find(m[2], fn); if (!t || t === fn.file || /^\s*$/.test(m[2])) continue; const at = fn.from + m.index; if (fn.kind === 'script' && P.fns.some(x => x !== fn && x.file === fn.file && at >= x.from && at < x.to)) continue; const to = ensure(t), s = starters.find(c => c.at <= at && c.end >= at) || starters[0]; if (to) hits.push({ to, at, loop: s.loop, cond: s.cond }); }
+      for (const m of own.matchAll(/(["'`])((?:(?!\1)[^\\\n]|\\.)*)\1/g)) { const t = find(m[2], fn); if (!t || t === fn.file || /^\s*$/.test(m[2])) continue; const at = fn.from + m.index; if (fn.kind === 'script' && byFile.get(fn.file)?.some(x => x !== fn && at >= x.from && at < x.to)) continue; const to = ensure(t), s = starters.find(c => c.at <= at && c.end >= at) || starters[0]; if (to) hits.push({ to, at, loop: s.loop, cond: s.cond }); }
     }
-    for (const h of hits) if (h.to !== fn) fn.calls.push({ at: h.at, end: h.at, line: lineAt(fn.file, h.at), loop: h.loop, cond: h.cond, how: 'runs', fn: h.to, ext: null });
+    for (const h of hits) if (h.to !== fn) fn.calls.push({ at: h.at, end: h.at, line: lineAt(fn.file, h.at), loop: h.loop, cond: h.cond, bg: !!h.bg, how: 'runs', fn: h.to, ext: null });
   }
 }
 
@@ -286,14 +286,18 @@ function finishCppClasses(P) {
 function resolver(P) {
   const mods = new Map();
   for (const f of P.files) if (f.lang === 'py') { const m = f.path.replace(/\.(pyw?|ipynb)$/i, '').replace(/\/__init__$/, '').split('/'); f.modParts = m; f.isPkg = /__init__\.py$/.test(f.path); mods.set(m.join('.'), f); }
-  const findMod = (mod, from) => {
+  // Every way a module can be named from further in, such as b.c and c for a.b.c, so that finding one does not mean looking at them all.
+  const endings = new Map(); for (const [k, f] of mods) for (let i = k.indexOf('.'); i >= 0; i = k.indexOf('.', i + 1)) { const e = k.slice(i + 1); endings.has(e) ? endings.get(e).push(f) : endings.set(e, [f]); }
+  const findMod = (mod, from) => { const seen = from.found ||= new Map(); let r = seen.get(mod); if (r === undefined) seen.set(mod, r = searchMod(mod, from)); return r; };
+  const searchMod = (mod, from) => {
     const rel = /^\.+/.exec(mod);
     if (rel) { const base = from.modParts.slice(0, from.modParts.length - (from.isPkg ? 0 : 1) - (rel[0].length - 1)); const rest = mod.slice(rel[0].length); return mods.get([...base, ...(rest ? rest.split('.') : [])].join('.')) || null; }
     for (let i = from.modParts.length - 1; i >= 0; i--) { const m = mods.get([...from.modParts.slice(0, i), mod].join('.')); if (m && m !== from) return m; }
-    const hit = [...mods].filter(([k, f]) => k.endsWith('.' + mod) && f !== from);
-    return hit.length === 1 ? hit[0][1] : null;
+    const hit = (endings.get(mod) || []).filter(f => f !== from);
+    return hit.length === 1 ? hit[0] : null;
   };
-  const inFile = (f, name, depth = 0) => {
+  const inFile = (f, name, depth = 0) => { if (depth) return lookIn(f, name, depth); const seen = f.names ||= new Map(); let r = seen.get(name); if (r === undefined) seen.set(name, r = lookIn(f, name, 0)); return r; };
+  const lookIn = (f, name, depth) => {
     if (depth > 5) return null;
     if (f.top[name]) return f.top[name];
     const im = f.imports[name];
@@ -318,6 +322,8 @@ function resolver(P) {
   const attr = (c, name, seen = new Set()) => { if (!c || seen.has(c)) return null; seen.add(c); if (c.attrs[name]) return c.attrs[name]; for (const b of baseClasses(c)) { const r = attr(b, name, seen); if (r) return r; } return null; };
   const selfClass = (fn, name) => { for (let s = fn; s; s = s.parent) if (s.self) return s.self === name ? s.cls : null; return null; };
 
+  // Which classes have a method of this name.
+  const owners = { py: new Map(), cpp: new Map() }; for (const c of P.classes) { const m = c.cpp ? owners.cpp : owners.py; for (const k in c.methods) m.has(k) ? m.get(k).push(c) : m.set(k, [c]); }
   let depth = 0;
   const annType = (ann, fn) => { if (!ann) return null; for (const w of text(fn, ann).match(/[A-Za-z_]\w*/g) || []) { const r = inFile(fn.file, w); if (r?.isClass) return r; } return null; };
   const fromAssigns = (list, fn) => { for (const a of list || []) { const owner = a.fn || fn, t = annType(a.ann, owner) || (a.rhs && typeOf(a.rhs, owner)); if (t) return t; } return null; };
@@ -355,7 +361,7 @@ function resolver(P) {
     if (base?.ext && !base.up && base.ext[0] !== '.' && inFile(fn.file, rootName(b, fn))) return { ext: base.ext + '.' + name };
     const t = typeOf(b, fn);
     if (t) { const m = method(t, name); return m ? { fn: m[0] } : { ext: '.' + name, on: t }; }
-    const only = !COMMON.has(name) && P.classes.filter(c => !c.cpp && c.methods[name]);
+    const only = !COMMON.has(name) && owners.py.get(name);
     if (only?.length === 1 && !(fn.self && text(fn, b) === fn.self)) return { fn: only[0].methods[name][0], guess: true };
     return { ext: '.' + name };
   };
@@ -396,7 +402,7 @@ function resolver(P) {
     if (n.name === 'FieldExpression') {
       const v = text(fn, n.lastChild).replace(/<.*/, ''), t = cppTypeOf(n.firstChild, fn);
       if (t) { const m = method(t, v); if (m) return { fn: pick(m, argc) }; return { ext: '.' + v }; }
-      const only = !COMMON.has(v) && !/^(Get|Set|Is)[A-Z]/.test(v) ? P.classes.filter(c => c.cpp && c.methods[v]) : [];
+      const only = !COMMON.has(v) && !/^(Get|Set|Is)[A-Z]/.test(v) ? owners.cpp.get(v) || [] : [];
       return only.length === 1 ? { fn: pick(only[0].methods[v], argc), guess: true } : { ext: '.' + v };
     }
     return null;
@@ -408,7 +414,7 @@ function linkFn(P, RR, fn, ensure) {
   const src = fn.file.src, py = fn.lang === 'py', T = n => src.slice(n.from, n.to), R = RR[fn.lang];
   fn.callAt = new Map();
   const add = (n, r, how, st) => {
-    const c = { at: n.from, end: n.to, line: lineAt(fn.file, n.from), loop: !!st.loop, cond: !!st.cond, how, fn: null, ext: null };
+    const c = { at: n.from, end: n.to, line: lineAt(fn.file, n.from), loop: !!st.loop, cond: !!st.cond, held: !!st.held, bg: !!st.bg, how, fn: null, ext: null };
     if (r?.cls) { const m = r.cls.methods; c.cls = r.cls; c.how = 'create'; c.fn = (py ? RR.py.method(r.cls, '__init__') : m.constructor ? m.constructor : r.argc !== undefined ? (m[r.cls.name] || []).filter(x => x.params.length === r.argc).concat(m[r.cls.name] || []) : m[r.cls.name])?.[0] || null; }
     else if (r?.fn) { c.fn = r.fn; c.guess = !!r.guess; }
     else if (r?.ext) c.ext = r.ext;
@@ -426,12 +432,13 @@ function linkFn(P, RR, fn, ensure) {
     const branch = /^(IfStatement|ConditionalExpression|TryStatement|SwitchStatement|MatchStatement)$/.test(n.name) && !isMain(n);
     const loop = /^(ForStatement|WhileStatement|DoStatement|ForRangeLoop)$/.test(n.name) || /Comprehension/.test(n.name);
     const callee = n.name === 'CallExpression' ? n.firstChild : null;
+    const held = st.held || n.name === 'LambdaExpression'; // written here, but only runs when something calls it
     let seenExcept = false, i = 0;
     for (let c = n.firstChild; c; c = c.nextSibling, i++) {
       if (/^(except|catch|CatchClause)$/.test(c.name)) seenExcept = true;
       const isBody = c.name === 'Body' || c.name === 'CompoundStatement' || (!py && /Statement$/.test(c.name)) || c.name === 'CatchClause';
       const inner = { loop: st.loop || (loop && (isBody || /Comprehension/.test(n.name))), cond: st.cond || (branch && (n.name === 'ConditionalExpression' ? i !== 2 && py || (!py && i) : isBody && (n.name !== 'TryStatement' || seenExcept))) };
-      visit(c, { loop: !!inner.loop, cond: !!inner.cond }, callee && i === 0);
+      visit(c, { loop: !!inner.loop, cond: !!inner.cond, held }, callee && i === 0);
     }
     if (callee) {
       const args = n.lastChild, argc = kids(args).filter(x => x.name === ',').length + (kids(args).length > 2 ? 1 : 0);
